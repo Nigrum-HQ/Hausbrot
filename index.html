@@ -177,6 +177,7 @@
   <button class="nav-btn" onclick="showSection(&#39;vendedoras&#39;,this)">🙋 Vendedoras</button>
   <button class="nav-btn" onclick="showSection(&#39;franqueros&#39;,this)">🔄 Franqueros</button>
   <button class="nav-btn" onclick="showSection(&#39;caja&#39;,this)">💵 Caja</button>
+  <button class="nav-btn" onclick="showSection('fondo',this)">🪙 Fondo fijo</button>
 </div>
 
 <!-- DASHBOARD -->
@@ -623,7 +624,7 @@
       <div><label>Monto ($)</label><input type="number" id="gas-monto" placeholder="0.00" min="0"></div>
       <div><label>Categoría</label>
         <select id="gas-cat">
-          <option>Servicios (luz/gas/agua)</option><option>Alquiler</option><option>Insumos</option><option>Mantenimiento</option><option>Impuestos</option><option>Otros</option>
+          <option>Servicios (luz/gas/agua)</option><option>Alquiler</option><option>Insumos</option><option>Mantenimiento</option><option>Impuestos</option><option>Caja chica</option><option>Otros</option>
         </select>
       </div>
       <div><label>Fecha</label><input type="date" id="gas-fecha"></div>
@@ -1382,6 +1383,34 @@
 </div>
 
 <!-- CAJA -->
+<div id="section-fondo" class="section">
+  <div class="section-title">🪙 Fondo fijo (caja chica)</div>
+  <div id="fondo-aviso"></div>
+  <div class="cards" style="margin-bottom:16px" id="fondo-cards"></div>
+  <div style="font-size:11px;color:#5f5e5a;margin-bottom:10px;padding:6px 10px;background:#fff8f5;border-radius:6px;border:1px solid #fcd5ba">
+    Los <b>gastos</b> son los que se cargan en Gastos con categoría <b>Caja chica</b>. Las <b>reposiciones</b> son el efectivo que se aparta de la caja para el fondo: se registran acá y <b>no suman a los ingresos ni a los egresos</b>.
+  </div>
+  <details style="margin-bottom:12px" open="">
+    <summary style="cursor:pointer;font-size:12px;color:#854F0B;font-weight:600;padding:8px 12px;background:#fff8f5;border-radius:8px;border:1px solid #fcd5ba;list-style:none">➕ Registrar reposición del fondo</summary>
+    <div class="form-card" style="margin-top:8px">
+      <div class="form-row">
+        <div><label>Concepto</label><input type="text" id="fon-desc" placeholder="Ej: Ingreso de dinero de caja (Agustina)"></div>
+        <div><label>Monto ($)</label><input type="number" id="fon-monto" placeholder="0.00" min="0"></div>
+        <div><label>Fecha</label><input type="date" id="fon-fecha"></div>
+      </div>
+      <button class="btn" style="background:#e8e7e2" onclick="addFondo()">+ Registrar reposición</button>
+    </div>
+  </details>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center">
+    <span style="font-size:12px;color:#854F0B;font-weight:700">🔍 Mes:</span>
+    <select id="fondo-filtro-mes" onchange="renderFondo()" style="width:auto;padding:5px 10px;font-size:12px"><option value="">Todos</option></select>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Monto</th><th>Saldo del fondo</th><th></th></tr></thead>
+    <tbody id="fondo-table"></tbody>
+  </table></div>
+</div>
+
 <div id="section-caja" class="section">
   <div class="section-title">💵 Stock de caja</div>
 
@@ -2887,12 +2916,59 @@ function delItem(section,id){
   else if(section==='caja')renderCaja();
 }
 
+function hbEsc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function fondoMovs(){
+  const movs=[];
+  (data.fondoFijo||[]).forEach(r=>movs.push({fecha:r.fecha||'',desc:r.desc,tipo:'entrada',monto:Number(r.monto)||0,id:r.id,orden:0}));
+  (data.gastos||[]).filter(g=>g.cat==='Caja chica'&&(g.estado||'Pagada')==='Pagada').forEach(g=>movs.push({fecha:g.fecha||'',desc:g.desc,tipo:'salida',monto:Number(g.monto)||0,id:g.id,orden:1}));
+  movs.sort((a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:a.orden-b.orden);
+  let saldo=0;movs.forEach(m=>{saldo+=m.tipo==='entrada'?m.monto:-m.monto;m.saldo=saldo;});
+  return movs;
+}
+function renderFondo(){
+  const all=fondoMovs();
+  const meses=[...new Set(all.map(m=>m.fecha.slice(0,7)).filter(Boolean))].sort().reverse();
+  const sel=document.getElementById('fondo-filtro-mes');const actual=sel.value;
+  sel.innerHTML='<option value="">Todos</option>'+meses.map(m=>'<option value="'+m+'">'+m.slice(5)+'/'+m.slice(0,4)+'</option>').join('');
+  sel.value=meses.includes(actual)?actual:'';
+  const mes=sel.value;
+  const vis=all.filter(m=>!mes||m.fecha.startsWith(mes));
+  const ent=vis.filter(m=>m.tipo==='entrada').reduce((s,m)=>s+m.monto,0);
+  const sal=vis.filter(m=>m.tipo==='salida').reduce((s,m)=>s+m.monto,0);
+  const saldoActual=all.length?all[all.length-1].saldo:0;
+  document.getElementById('fondo-cards').innerHTML=
+    '<div class="card"><div class="card-label">🟢 Reposiciones'+(mes?' del mes':'')+'</div><div class="card-value green">'+fmt(ent)+'</div></div>'+
+    '<div class="card"><div class="card-label">🔴 Gastos caja chica'+(mes?' del mes':'')+'</div><div class="card-value red">'+fmt(sal)+'</div></div>'+
+    '<div class="card" style="border-color:#E8601C"><div class="card-label" style="font-weight:700">🪙 Saldo actual del fondo</div><div class="card-value '+(saldoActual<0?'red':'green')+'" style="font-size:22px">'+fmt(saldoActual)+'</div><div style="font-size:10px;color:#888;margin-top:2px">Tiene que coincidir con el efectivo del local</div></div>';
+  document.getElementById('fondo-aviso').innerHTML=saldoActual<0?'<div style="background:#fdecea;border:1px solid #f5b5ad;color:#a32b1f;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px;font-weight:600">⚠️ El fondo fijo está en negativo ('+fmt(saldoActual)+'). Hay que reponer efectivo.</div>':'';
+  document.getElementById('fondo-table').innerHTML=vis.length?[...vis].reverse().map(m=>{
+    const neg=m.saldo<0;
+    const btn=m.tipo==='entrada'?'<button class="btn" style="padding:2px 8px;font-size:11px" onclick="delFondo('+JSON.stringify(String(m.id))+')">🗑</button>':'<span style="color:#ccc;font-size:11px" title="Eliminá el gasto desde la sección Gastos">🔒</span>';
+    return '<tr><td>'+fmtF(m.fecha)+'</td><td style="max-width:260px;white-space:normal;font-size:12px">'+hbEsc(m.desc)+'</td><td><span class="badge '+(m.tipo==='entrada'?'bg':'br')+'">'+(m.tipo==='entrada'?'Reposición':'Gasto')+'</span></td><td style="font-weight:500;color:'+(m.tipo==='entrada'?'#3B6D11':'#A32D2D')+'">'+(m.tipo==='entrada'?'+':'-')+fmt(m.monto)+'</td><td style="font-weight:600;color:'+(neg?'#A32D2D':'#333')+'">'+fmt(m.saldo)+'</td><td>'+btn+'</td></tr>';
+  }).join(''):'<tr><td colspan="6" style="text-align:center;color:#888">Sin movimientos</td></tr>';
+}
+function addFondo(){
+  const desc=document.getElementById('fon-desc').value.trim();
+  const monto=parseFloat(document.getElementById('fon-monto').value);
+  const fecha=document.getElementById('fon-fecha').value||new Date().toISOString().slice(0,10);
+  if(!desc||!monto||monto<=0){alert('Completá concepto y monto');return}
+  if(!data.fondoFijo)data.fondoFijo=[];
+  data.fondoFijo.push({id:String(Date.now()),desc,monto,fecha});
+  document.getElementById('fon-desc').value='';document.getElementById('fon-monto').value='';
+  guardarDatos();renderFondo();
+}
+function delFondo(id){
+  if(!confirm('¿Eliminar esta reposición del fondo?'))return;
+  data.fondoFijo=(data.fondoFijo||[]).filter(r=>String(r.id)!==String(id));
+  guardarDatos();renderFondo();
+}
 function showSection(name,btn){
   document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   document.getElementById('section-'+name).classList.add('active');btn.classList.add('active');
   if(name==='dashboard')updateDashboard();
   else if(name==='caja')renderCaja();
+  else if(name==='fondo')renderFondo();
   else if(name==='analisis')updateAnalisis();
 }
 
